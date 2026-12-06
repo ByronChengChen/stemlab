@@ -12,14 +12,14 @@
         android:layout_height="wrap_content"
         android:maxLines="1"
         android:ellipsize="middle"
-        style="@style/Text.Title" />
+        style="@style/TextTitle" />
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text="@string/mixer_hint"
-        style="@style/Text.Body" />
+        style="@style/TextBody" />
 
     <TextView
         android:layout_width="match_parent"
@@ -54,7 +54,7 @@
         android:layout_height="wrap_content"
         android:text="00:00 / 00:00"
         android:textAlignment="center"
-        style="@style/Text.Body" />
+        style="@style/TextBody" />
 
     <Button
         android:id="@+id/btnPlay"
