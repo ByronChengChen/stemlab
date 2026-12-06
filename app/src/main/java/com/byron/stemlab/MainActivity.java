@@ -107,11 +107,11 @@ public class MainActivity extends AppCompatActivity {
         modelStatus.setText("正在下载模型…");
         io.execute(() -> {
             try {
-                ModelStore.download(this, (done, total) -> ui.post(() -> {
+                ModelStore.download(this, (source, done, total) -> ui.post(() -> {
                     int pct = (int) Math.min(100, done * 100 / Math.max(1, total));
                     modelProgress.setProgress(pct);
-                    modelStatus.setText(String.format(Locale.US, "正在下载模型… %d%%（%d / %d MB）",
-                            pct, done / (1024 * 1024), total / (1024 * 1024)));
+                    modelStatus.setText(String.format(Locale.US, "正在下载模型… %d%%（%d / %d MB · %s）",
+                            pct, done / (1024 * 1024), total / (1024 * 1024), source));
                 }));
                 ui.post(() -> {
                     busy = false;

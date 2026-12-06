@@ -10,8 +10,8 @@ android {
         applicationId "com.byron.stemlab"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "0.1.0"
+        versionCode 2
+        versionName "0.2.0"
         ndk {
             // ONNX Runtime ships arm64 only in this build; every phone that can run
             // a 1 GB model is arm64 anyway.
