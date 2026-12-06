@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">StemLab</string>
+    <string name="subtitle">手机本地分轨 · 人声 / 鼓 / 贝斯 / 其他</string>
+    <string name="model_ready">模型已就绪</string>
+    <string name="model_missing">模型未下载（166 MB，只需一次）</string>
+    <string name="download_model">下载分轨模型</string>
+    <string name="pick_file">选择音频文件</string>
+    <string name="start_separation">开始分轨</string>
+    <string name="no_file">还没有选择文件</string>
+    <string name="play">播放</string>
+    <string name="pause">暂停</string>
+    <string name="mixer_hint">开关决定这一轨是否发声，滑杆调音量</string>
+</resources>
