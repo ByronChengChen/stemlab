@@ -1,0 +1,51 @@
+name: six-native-validation
+on:
+  push:
+    branches: [feature/ondevice-six-stems]
+    paths: ['.github/workflows/six-native-validation.yml', 'validation/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-six:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned MIT engine and upstream test audio
+        run: |
+          git clone https://github.com/sevagh/demucs.cpp upstream
+          git -C upstream checkout 4edae497a114de1ccb17ac9b4a2b8fc0144714d7
+          git -C upstream submodule update --init --recursive
+          mkdir -p evidence
+          cp upstream/LICENSE evidence/engine-LICENSE
+          printf '%s\n' 'Audio: sevagh/demucs.cpp test/data/gspi_stereo_short.wav at 4edae497a114de1ccb17ac9b4a2b8fc0144714d7. Upstream official test fixture, not user-selected music. No independent music-rights claim.' > evidence/SOURCE.txt
+      - name: Install runner-only dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libopenblas-openmp-dev ffmpeg python3-soundfile
+      - name: Build pinned native CLI on GitHub only
+        run: |
+          cmake -S upstream -B upstream/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build upstream/build --target demucs.cpp.main -j2
+      - name: Fetch six-source weights on runner only
+        run: |
+          curl --fail --location --retry 3 --max-time 180 -o model.bin https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin
+          sha256sum model.bin > evidence/model.sha256
+          ffmpeg -v error -i upstream/test/data/gspi_stereo_short.wav -t 3 -ar 44100 -ac 2 -c:a pcm_f32le evidence/input.wav
+      - name: Run real six-source inference with limits
+        run: |
+          mkdir -p evidence/stems
+          /usr/bin/time -v -o evidence/resources.txt timeout --signal=TERM --kill-after=20s 900s upstream/build/demucs.cpp.main model.bin evidence/input.wav evidence/stems > evidence/inference.log 2>&1
+      - name: Assert real six-source output contract
+        run: python3 validation/check_outputs.py evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: six-native-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
