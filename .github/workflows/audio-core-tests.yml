@@ -1,0 +1,25 @@
+name: audio-core-tests
+on:
+  push:
+    branches: [feature/ondevice-six-stems]
+    paths: ['native/**', '.github/workflows/audio-core-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and exercise actual native core
+        run: |
+          mkdir -p test-results
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I native native/tests/mixer_test.cpp -o test-results/mixer-test
+          test-results/mixer-test | tee test-results/result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audio-core-tests
+          path: test-results/
+          retention-days: 7
