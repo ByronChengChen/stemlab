@@ -1,0 +1,48 @@
+name: six-server
+on:
+  push:
+    branches: [feature/ondevice-six-stems]
+    paths: ['server/**', '.github/workflows/six-server.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare pinned public input and sources
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg python3-numpy python3-soundfile
+          git clone -q https://github.com/sevagh/demucs.cpp engine
+          git -C engine checkout 4edae497a114de1ccb17ac9b4a2b8fc0144714d7
+          git -C engine submodule update --init vendor/eigen
+          mkdir -p evidence/{reference,stems} release
+          curl -fsSL --max-time 180 https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin -o model.bin
+          echo '09704f4ceae204e56e77d5eefd6ac71d7275be81fd507e6913371d59abcee856  model.bin' | sha256sum -c
+          ffmpeg -v error -stream_loop -1 -i engine/test/data/gspi_stereo_short.wav -t 23.4 -ar 44100 -ac 2 -f f32le raw
+          /usr/bin/python3 -c "import soundfile as sf,numpy as np; sf.write('input.wav',np.fromfile('raw','<f4').reshape(-1,2),44100,subtype='FLOAT')"
+          /usr/bin/python3 -c "import struct,pathlib as p;b=p.Path('raw').read_bytes();p.Path('input.wav').write_bytes(struct.pack('<4sI4s4sIHHIIHH4sI',b'RIFF',36+len(b),b'WAVE',b'fmt ',16,3,2,44100,352800,8,32,b'data',len(b))+b)"
+      - name: Compile and validate x86 binaries
+        run: |
+          set -eu
+          build() { g++ -std=c++17 -O2 -DNDEBUG -fopenmp -include cstdint -include array -include limits -Iengine/src -Iengine/vendor/eigen -Inative validation/stream_cli.cpp engine/src/*.cpp -o "$1"; }
+          build reference
+          OMP_NUM_THREADS=2 timeout 600 ./reference model.bin input.wav ref
+          cp ref/target_* evidence/reference/
+          python3 server/tile.py
+          build release/stream
+          sudo systemd-run --wait --pipe --collect -p CPUQuota=155% -p MemoryMax=1800M -p MemorySwapMax=0 -p RuntimeMaxSec=600 --uid="$(id -u)" --working-directory="$PWD" /bin/bash server/measure.sh
+          cp out/target_* evidence/stems/
+          /usr/bin/python3 validation/parity.py
+          cp evidence/parity.json peak.txt engine/LICENSE release/
+          cp engine/vendor/eigen/COPYING* release/
+          cd release && sha256sum stream > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: six-server-x64
+          path: release/
+          retention-days: 7
