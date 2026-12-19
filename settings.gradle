@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "StemLab"
-include ':app'
+include ':sixapp'
