@@ -1,0 +1,46 @@
+name: six-stream-validation
+on:
+  push:
+    branches: [feature/ondevice-six-stems]
+    paths: ['native/separation.hpp', 'validation/stream_cli.cpp', '.github/workflows/six-stream-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stream:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test stream API exists
+        run: test -f native/separation.hpp
+      - name: Fetch pinned native engine
+        run: |
+          git clone https://github.com/sevagh/demucs.cpp vendor/demucs
+          git -C vendor/demucs checkout 4edae497a114de1ccb17ac9b4a2b8fc0144714d7
+          git -C vendor/demucs submodule update --init --recursive
+          sudo apt-get update -qq
+          sudo apt-get install -y libopenblas-openmp-dev ffmpeg python3-soundfile
+          printf '\nadd_executable(stemlab_stream "${CMAKE_CURRENT_SOURCE_DIR}/../../validation/stream_cli.cpp")\ntarget_include_directories(stemlab_stream PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../native")\ntarget_link_libraries(stemlab_stream demucs.cpp.lib)\n' >> vendor/demucs/CMakeLists.txt
+      - name: Compile real streaming implementation
+        run: |
+          cmake -S vendor/demucs -B vendor/demucs/build
+          cmake --build vendor/demucs/build --target stemlab_stream -j2
+      - name: Exercise overlap and final-tail on real upstream audio
+        run: |
+          mkdir -p evidence/stems
+          curl -fL --retry 3 --max-time 180 -o model.bin https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin
+          ffmpeg -v error -stream_loop -1 -i vendor/demucs/test/data/gspi_stereo_short.wav -t 9 -ar 44100 -ac 2 -c:a pcm_f32le source.wav
+          /usr/bin/time -v -o evidence/resources.txt timeout -k 20 900 vendor/demucs/build/stemlab_stream model.bin source.wav evidence/stems > evidence/inference.log 2>&1
+          cp evidence/stems/original.wav evidence/input.wav
+          rm evidence/stems/original.wav
+          python3 validation/check_outputs.py evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: six-stream-evidence
+          path: evidence/
+          retention-days: 7
