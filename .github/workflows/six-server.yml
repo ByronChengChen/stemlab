@@ -29,13 +29,18 @@ jobs:
       - name: Compile and validate x86 binaries
         run: |
           set -eu
-          build() { g++ -std=c++17 -O2 -DNDEBUG -fopenmp -include cstdint -include array -include limits -Iengine/src -Iengine/vendor/eigen -Inative validation/stream_cli.cpp engine/src/*.cpp -o "$1"; }
-          build reference
+          build() { local target="$1"; shift; g++ -std=c++17 "$@" -DNDEBUG -fopenmp -include cstdint -include array -include limits -Iengine/src -Iengine/vendor/eigen -Inative validation/stream_cli.cpp engine/src/*.cpp -o "$target"; }
+          build reference -O2
           OMP_NUM_THREADS=2 timeout 600 ./reference model.bin input.wav ref
           cp ref/target_* evidence/reference/
           python3 server/tile.py
-          build release/stream
-          sudo systemd-run --wait --pipe --collect -p CPUQuota=155% -p MemoryMax=1800M -p MemorySwapMax=0 -p RuntimeMaxSec=600 --uid="$(id -u)" --working-directory="$PWD" /bin/bash server/measure.sh
+          for flag in avx2 fma; do grep -qw "$flag" /proc/cpuinfo || exit 1; done
+          simd=(-O3 -mavx2 -mfma -ffp-contract=off)
+          python3 server/test_tile.py > check.cpp
+          g++ -std=c++17 -fopenmp "${simd[@]}" -DCHECK_SIMD -Iengine/vendor/eigen check.cpp -o check
+          for n in 1 2; do OMP_DYNAMIC=FALSE OMP_NUM_THREADS=$n OMP_THREAD_LIMIT=2 ./check; done
+          build release/stream "${simd[@]}"
+          sudo systemd-run --wait --pipe --collect -p CPUQuota=200% -p CPUQuotaPeriodSec=20ms -p MemoryMax=1800M -p MemorySwapMax=0 -p RuntimeMaxSec=600 --uid="$(id -u)" --working-directory="$PWD" /bin/bash server/measure.sh
           cp out/target_* evidence/stems/
           /usr/bin/python3 validation/parity.py
           cp evidence/parity.json peak.txt engine/LICENSE release/
