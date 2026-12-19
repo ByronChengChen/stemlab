@@ -27,8 +27,10 @@ jobs:
           printf '\nadd_executable(stemlab_stream "${CMAKE_CURRENT_SOURCE_DIR}/../../validation/stream_cli.cpp")\ntarget_include_directories(stemlab_stream PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../native")\ntarget_link_libraries(stemlab_stream demucs.cpp.lib)\n' >> vendor/demucs/CMakeLists.txt
       - name: Compile real streaming implementation
         run: |
+          # Reference path: disable upstream random shift, retaining full-buffer split/OLA.
+          python3 -c "from pathlib import Path; p=Path('vendor/demucs/src/model_apply.cpp'); s=p.read_text(); old='waveform_outputs = shift_inference(model, full_audio, cb);'; assert old in s; p.write_text(s.replace(old,'waveform_outputs = split_inference(model, full_audio, cb);'))"
           cmake -S vendor/demucs -B vendor/demucs/build
-          cmake --build vendor/demucs/build --target stemlab_stream -j2
+          cmake --build vendor/demucs/build --target stemlab_stream demucs.cpp.main -j2
       - name: Exercise overlap and final-tail on real upstream audio
         run: |
           mkdir -p evidence/stems
@@ -39,6 +41,9 @@ jobs:
           cp evidence/stems/original.wav evidence/input.wav
           rm evidence/stems/original.wav
           python3 validation/check_outputs.py evidence
+          mkdir -p evidence/reference
+          timeout -k 20 900 vendor/demucs/build/demucs.cpp.main model.bin canonical.wav evidence/reference > evidence/reference.log 2>&1
+          python3 validation/parity.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
