@@ -34,7 +34,8 @@ jobs:
           mkdir -p evidence/stems
           curl -fL --retry 3 --max-time 180 -o model.bin https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin
           ffmpeg -v error -stream_loop -1 -i vendor/demucs/test/data/gspi_stereo_short.wav -t 9 -ar 44100 -ac 2 -c:a pcm_f32le source.wav
-          /usr/bin/time -v -o evidence/resources.txt timeout -k 20 900 vendor/demucs/build/stemlab_stream model.bin source.wav evidence/stems > evidence/inference.log 2>&1
+          python3 -c "import soundfile as sf,struct; x,r=sf.read('source.wav',dtype='float32',always_2d=True); b=x.astype('<f4').tobytes(); open('canonical.wav','wb').write(struct.pack('<4sI4s4sIHHIIHH4sI',b'RIFF',36+len(b),b'WAVE',b'fmt ',16,3,2,44100,352800,8,32,b'data',len(b))+b)"
+          /usr/bin/time -v -o evidence/resources.txt timeout -k 20 900 vendor/demucs/build/stemlab_stream model.bin canonical.wav evidence/stems > evidence/inference.log 2>&1
           cp evidence/stems/original.wav evidence/input.wav
           rm evidence/stems/original.wav
           python3 validation/check_outputs.py evidence
