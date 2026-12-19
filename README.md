@@ -1,35 +1,41 @@
-# StemLab
+# StemLab Six — 独立端侧六轨实验版
 
-手机本地分轨播放器（Android，Java）。把一首歌拆成人声 / 鼓 / 贝斯 / 其他四条轨，然后自己决定哪几条同时播放、各自音量多大。
+此 feature 分支从零新增 `sixapp/`（Kotlin Compose + C++ JNI + Oboe）；旧 `app/` 四轨源码仅保留历史，不包含在 Gradle 工程或 APK 中。
 
-技术基础来自 `davmusic` 仓库的验证分支 `spike/stem-separation-mvp`：htdemucs 在 CPU 上约为实时的 2.4 倍耗时，服务端只能做离线任务，所以这个 app 走端上推理（ONNX Runtime），模型按需下载。
+## 模型与安装
 
-## 怎么用
+- 唯一模型：htdemucs_6s。顺序 drums / bass / other / vocals / guitar / piano。
+- MIT 引擎固定 sevagh/demucs.cpp `4edae497a114de1ccb17ac9b4a2b8fc0144714d7`。没有复制 GPL Android 应用代码。
+- ONNX 六轨没有验证，已改用实跑成功的原生路径。权重是 **FP16序列化，FP32 Eigen 运算**，不是完整 FP32 权重一致性承诺。
+- 电脑下载 https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin ，传到手机，经 SAF 导入。
+- 必须匹配 SHA-256 `09704f4ceae204e56e77d5eefd6ac71d7275be81fd507e6913371d59abcee856`。不匹配拒绝安装；每次推理再次校验。
+- 中国大陆手机不要依赖 Hugging Face；本版提供本地导入，不宣称尚未部署的镜像可用。APK 无 INTERNET 权限，音乐不会上传。
+- 独立包名 `com.byron.stemlab.six`，不覆盖旧 StemLab/DavMusic。版本 0.3.0-six-preview / code 3。固定公开 demo 签名，仅用于实验安装，不能用作正式发布密钥。
 
-1. 安装后首次打开，点「下载分轨模型」（166 MB，来自 Hugging Face，只需一次）。
-2. 选一个本地音频文件（mp3 / m4a / flac / wav 都行，通过系统文件选择器）。
-3. 点「开始分轨」。默认 7.8 秒一段，一首 4 分钟的歌在中端机上大约需要几分钟，界面会显示进度。
-4. 完成后进入混音页：四条轨各有一个开关和一个音量滑杆；关掉哪条，哪条就不发声，其余继续同步播放。
+## 实现与边界
 
-## 实现要点
+SAF → MediaExtractor/MediaCodec → 44.1kHz 双声道 float WAV → 两遍全局均值/无偏标准差 → 343980帧窗口、257985帧步长、正三角窗归一化 overlap-add → 六份等长 IEEE float WAV + 原曲 + manifest。
 
-- 模型：`htdemucs_fp16weights.onnx`（StemSplit 导出的 HT-Demucs，MIT），输入 `[1,2,343980]`，输出 `[1,4,2,343980]`，行序为 鼓 / 贝斯 / 其他 / 人声。
-- 推理：ONNX Runtime Android 1.20.0。**必须关闭图优化**（`NO_OPT` + 关 arena）：开着时这个图加载要 5 GB 内存，关掉后 293 MB，单段峰值约 1 GB。
-- 分块：7.8 秒一段、25% 重叠、三角窗交叉淡化，逐段写盘（只保留重叠尾巴），整首歌不会一次性进内存。
-- 播放：单个 `AudioTrack` 做实时混音，四条轨共用一个播放位置；用四个播放器会在几秒内跑偏。
-- 采样率：手机音源常见 48 kHz，解码时按块重采样到 44.1 kHz，不做整首缓冲。
+逐块写入终结帧，音频缓冲与曲长无关。原生模型激活仍可能占用大量 RAM。首版 shifts=0，明确不同于上游默认随机 shift=1。末尾对称补零并中心裁剪。静音单独写零；退化 DC 输入拒绝，避免除零。
 
-## 构建
+manifest 包含源PCM/模型指纹、引擎版本、管线、帧数和每文件 SHA-256。目录完成后原子改名；取消/失败清理半成品。相同解码内容命中缓存，读回校验文件。通过清除缓存按钮释放空间。
 
-CI 在 GitHub Actions 上出包（工作流 `.github/workflows/build.yml`），本机不跑 Gradle：
+单个 Oboe 输出、一个线程读取七个文件的同一帧；六轨静音/solo/增益256帧渐变、原曲AB交叉淡化、共享seek，最终限幅防溢出。不是多个播放器同时启动。position 是提交时钟（含输出缓冲延迟），并非硬件呈现时间；seek 后已提交的短缓冲可能仍会播放。
 
-```bash
-gh run list -R ByronChengChen/stemlab -L 3
-```
+## 真实验证与未验证
 
-## 已知限制
+- 原生上游 fixture 短片段实际推理：run 50444717494，六份 float WAV，44.1k stereo、有限非零输出；耗时18.00s，RSS1746452KB。fixture实际长度以report帧数为准，不把 `-t 3` 上限当成实际3秒。
+- 流式 9秒重复上游 fixture：run 50446496790，覆盖重叠和尾块，六轨格式验证通过。参考幅度对齐另见后续 parity artifact。
+- 原生 mixer / WAV 远程 RED→GREEN，ASan/UBSan；test日志保留于 Actions。
+- **quality_verified=false**：上述不是音质、音乐真值SDR或 Android 真机证明；没有声称钢琴/吉他分离可靠。
+- Android compile/packaging 结果以实际 Actions artifact 为准；真机尚待安装、解码格式/蓝牙/耳机、内存热量、长歌、取消、旋转/后台及声音验收。
+- 仅支持 arm64，单/双声道 PCM16 / PCM_FLOAT 解码输出。其他格式明确报错。线性重采样不是高质量抗混叠母带转换。
+- 保持前台分轨；无前台服务保活，系统可能终止任务。离开页面暂停播放。无跨进程续传、无自动恢复缓存列表、无分享导出UI。
 
-- 只支持 arm64 设备（ONNX Runtime 的这套 ABI 就够用了）。
-- 首次分轨需要下载 166 MB 模型；分轨本身是纯 CPU 推理，会很烫且耗电。
-- 人声轨比伴奏轨弱一些（htdemucs 的已知特性），做卡拉 OK 没问题，做「只听人声」会偏薄。
-- 分轨结果保存在应用私有目录，换歌会覆盖上一次的结果。
+## 构建与许可
+
+所有编译/模型推理仅 GitHub hosted runners，Oracle 不加载模型、不跑 Gradle、不安装大型依赖。
+
+工作流：`build.yml`（APK+签名/manifest报告）、`audio-core-tests.yml`、`six-native-validation.yml`、`six-stream-validation.yml`。均支持 feature 分支/手动触发，不修改 main。
+
+APK 包含引擎 MIT 及 Eigen COPYING notices。Oboe 为 Apache-2.0；AndroidX 为 Apache-2.0。模型权重及上游测试音乐的权利独立于引擎许可；仅使用固定上游官方测试 fixture 验证，并非用户指定歌曲，不作商业授权保证。

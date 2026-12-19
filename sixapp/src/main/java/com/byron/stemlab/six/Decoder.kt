@@ -24,7 +24,11 @@ object Decoder {
     dst.setLength(0);dst.write(ByteArray(44))
     var rate=0;var channels=0;var encoding=AudioFormat.ENCODING_PCM_16BIT
     var inputEnd=false;var outputEnd=false
-    var inputFrame=0L;var next=0.0;var lastL=0f;var lastR=0f;var frames=0L
+    var frames=0L
+    val result=ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN)
+    fun flush(){dst.write(result.array(),0,result.position());result.clear()}
+    var resampler:Resampler?=null
+    fun emit(l:Float,r:Float){if(result.remaining()<8)flush();result.putFloat(l);result.putFloat(r);frames++}
     val info=MediaCodec.BufferInfo()
     while(!outputEnd) {
      check(!cancelled()) { "已取消" }
@@ -46,6 +50,7 @@ object Decoder {
       encoding=if(f.containsKey(MediaFormat.KEY_PCM_ENCODING))f.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
       check(channels in 1..2 && rate>0) { "只支持单/双声道" }
       check(encoding==AudioFormat.ENCODING_PCM_FLOAT||encoding==AudioFormat.ENCODING_PCM_16BIT) { "不支持PCM编码 $encoding" }
+      if(resampler==null)resampler=Resampler(rate,::emit)
      } else if(i>=0) {
       try {
        if(info.size>0) {
@@ -54,26 +59,19 @@ object Decoder {
         b.position(info.offset);b.limit(info.offset+info.size)
         val bytes=if(encoding==AudioFormat.ENCODING_PCM_FLOAT)4 else 2
         check(info.size%(bytes*channels)==0)
-        val result=ByteBuffer.allocate((info.size/bytes/channels*44100L/rate+4).toInt()*8).order(ByteOrder.LITTLE_ENDIAN)
         fun sample():Float = if(bytes==4)b.float else b.short/32768f
         while(b.remaining()>=bytes*channels) {
          val l=sample();val r=if(channels==2)sample() else l
-         check(l.isFinite()&&r.isFinite())
-         if(inputFrame==0L){lastL=l;lastR=r}
-         while(next<=inputFrame) {
-          val t=(next-(inputFrame-1)).coerceIn(0.0,1.0).toFloat()
-          result.putFloat(lastL+(l-lastL)*t);result.putFloat(lastR+(r-lastR)*t)
-          frames++;next+=rate/44100.0
-         }
-         lastL=l;lastR=r;inputFrame++
+         resampler!!.add(l,r)
         }
-        dst.write(result.array(),0,result.position())
+        flush()
         check(frames*8<0xfffffff0L) { "音频过长" }
        }
        outputEnd=info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM !=0
       } finally {codec.releaseOutputBuffer(i,false)}
      }
     }
+    resampler?.finish();flush()
     check(frames>1){"音频为空"}
     val h=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
     h.put("RIFF".toByteArray()).putInt((36+frames*8).toInt()).put("WAVEfmt ".toByteArray()).putInt(16).putShort(3).putShort(2).putInt(44100).putInt(352800).putShort(8).putShort(32).put("data".toByteArray()).putInt((frames*8).toInt())
