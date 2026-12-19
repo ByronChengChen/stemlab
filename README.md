@@ -1,6 +1,6 @@
 # StemLab Six — 独立端侧六轨实验版
 
-此 feature 分支从零新增 `sixapp/`（Kotlin Compose + C++ JNI + Oboe）；旧 `app/` 四轨源码仅保留历史，不包含在 Gradle 工程或 APK 中。
+此 feature 分支从零新增 `sixapp/`（Kotlin Compose + C++ JNI + Oboe）；旧四轨模块已删除，仅保留 Git 历史。
 
 ## 模型与安装
 
@@ -10,7 +10,7 @@
 - 电脑下载 https://huggingface.co/datasets/Retrobear/demucs.cpp/resolve/main/ggml-model-htdemucs-6s-f16.bin ，传到手机，经 SAF 导入。
 - 必须匹配 SHA-256 `09704f4ceae204e56e77d5eefd6ac71d7275be81fd507e6913371d59abcee856`。不匹配拒绝安装；每次推理再次校验。
 - 中国大陆手机不要依赖 Hugging Face；本版提供本地导入，不宣称尚未部署的镜像可用。APK 无 INTERNET 权限，音乐不会上传。
-- 独立包名 `com.byron.stemlab.six`，不覆盖旧 StemLab/DavMusic。版本 0.3.0-six-preview / code 3。固定公开 demo 签名，仅用于实验安装，不能用作正式发布密钥。
+- 独立包名 `com.byron.stemlab.six`，不覆盖旧 StemLab/DavMusic。版本 0.4.0-six-preview / code 4。固定公开 demo 签名，仅用于实验安装，不能用作正式发布密钥。
 
 ## 实现与边界
 
@@ -30,7 +30,7 @@ manifest 包含源PCM/模型指纹、引擎版本、管线、帧数和每文件 
 - **quality_verified=false**：上述不是音质、音乐真值SDR或 Android 真机证明；没有声称钢琴/吉他分离可靠。
 - Android compile/packaging 结果以实际 Actions artifact 为准；真机尚待安装、解码格式/蓝牙/耳机、内存热量、长歌、取消、旋转/后台及声音验收。
 - 仅支持 arm64，单/双声道 PCM16 / PCM_FLOAT 解码输出。其他格式明确报错。线性重采样不是高质量抗混叠母带转换。
-- 保持前台分轨；无前台服务保活，系统可能终止任务。离开页面暂停播放。无跨进程续传、无自动恢复缓存列表、无分享导出UI。
+- 选歌后由前台服务执行分轨，可切到其他应用或锁屏。允许通知后可查看进度并点按返回；拒绝通知不阻止任务。系统杀进程或强行停止会中断任务。离开页面暂停播放。无跨进程续传、无自动恢复缓存列表、无分享导出UI。
 
 ## 构建与许可
 

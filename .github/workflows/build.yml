@@ -31,19 +31,20 @@ jobs:
           cp vendor/demucs/vendor/eigen/COPYING* sixapp/src/main/assets/licenses/
       - name: Build standalone six-source APK
         run: |
+          python3 validation/background.py
           chmod +x gradlew
           ./gradlew --no-daemon --max-workers=2 :sixapp:testDebugUnitTest :sixapp:assembleDebug
       - name: Verify built APK identity ABI and signature
         run: |
           mkdir -p delivery
-          cp sixapp/build/outputs/apk/debug/*.apk delivery/StemLab-Six-v3.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging delivery/StemLab-Six-v3.apk > delivery/manifest.txt
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs delivery/StemLab-Six-v3.apk > delivery/signature.txt
-          unzip -l delivery/StemLab-Six-v3.apk > delivery/contents.txt
-          sha256sum delivery/StemLab-Six-v3.apk > delivery/apk.sha256
+          cp sixapp/build/outputs/apk/debug/*.apk delivery/StemLab-Six-v4.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging delivery/StemLab-Six-v4.apk > delivery/manifest.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs delivery/StemLab-Six-v4.apk > delivery/signature.txt
+          unzip -l delivery/StemLab-Six-v4.apk > delivery/contents.txt
+          sha256sum delivery/StemLab-Six-v4.apk > delivery/apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: stemlab-six-v3-apk
+          name: stemlab-six-v4-apk
           path: delivery/
           if-no-files-found: error
           retention-days: 30

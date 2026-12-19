@@ -2,7 +2,7 @@ package com.byron.stemlab.six
 
 import android.app.Application
 import android.net.Uri
-import androidx.lifecycle.AndroidViewModel
+import android.content.Intent
 import androidx.compose.runtime.*
 import java.io.File
 import java.security.MessageDigest
@@ -12,7 +12,11 @@ import android.os.Looper
 import org.json.JSONObject
 import org.json.JSONArray
 
-class Session(app: Application): AndroidViewModel(app) {
+class SixApp : Application() {
+ val session by lazy { Session(this) }
+}
+
+class Session(private val app: Application) {
  companion object {
   const val MODEL_SHA="09704f4ceae204e56e77d5eefd6ac71d7275be81fd507e6913371d59abcee856"
   val names=listOf("drums","bass","other","vocals","guitar","piano")
@@ -37,13 +41,20 @@ class Session(app: Application): AndroidViewModel(app) {
  private fun task(block:()->Unit) {
   if(busy)return
   busy=true;cancelled=false
-  executor.execute { try{block()}catch(t:Exception){ui{status="失败：${t.message}"}}finally{ui{busy=false}} }
+  execute({},block)
+ }
+ private fun execute(done:()->Unit,block:()->Unit) {
+  executor.execute {
+   try { block() }
+   catch(t:Exception){ui{status=if(cancelled) "已取消" else "失败：${t.message}"}}
+   finally {ui{done();busy=false}}
+  }
  }
  fun importModel(uri:Uri)=task {
   ui{status="正在导入并校验六轨模型…";modelReady=false}
   val temp=File(root,"model.part")
   try {
-   getApplication<Application>().contentResolver.openInputStream(uri)!!.use { src -> temp.outputStream().use{dst ->
+   app.contentResolver.openInputStream(uri)!!.use { src -> temp.outputStream().use{dst ->
     val b=ByteArray(65536);var size=0L
     while(true){check(!cancelled){"已取消"};val n=src.read(b);if(n<0)break;size+=n;check(size<=100_000_000){"模型文件过大"};dst.write(b,0,n)}
    }}
@@ -52,14 +63,36 @@ class Session(app: Application): AndroidViewModel(app) {
    ui{modelReady=true;status="模型校验通过，已安装；可完全离线分轨。"}
   }finally{temp.delete()}
  }
- fun separate(uri:Uri)=task {
+ private var pending=false
+ var inferring by mutableStateOf(false)
+  private set
+ fun separate(uri:Uri) {
+  if(busy)return
+  busy=true;pending=true;cancelled=false
+  status="正在启动后台分轨…"
+  try {
+   val intent=Intent(app,SplitService::class.java).setData(uri)
+    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+   check(app.startForegroundService(intent)!=null)
+  } catch(e:Exception){startFailed(e)}
+ }
+ fun startFailed(e:Exception){
+  if(!pending)return
+  pending=false;busy=false;status="无法启动后台分轨：${e.message}"
+ }
+ fun begin(uri:Uri,done:()->Unit) {
+  check(pending)
+  pending=false
+  execute(done){check(!cancelled);split(uri)}
+ }
+ private fun split(uri:Uri) {
   Native.close();ui{ready=false;status="校验模型…"}
   check(model.exists()&&digest(model)==MODEL_SHA){"请先导入校验通过的六轨模型"}
   val input=File(root,"decode.part.wav")
   var partial:File?=null
   try {
    ui{status="解码并转换为44.1kHz双声道…"}
-   Decoder.decode(getApplication(),uri,input){cancelled}
+   Decoder.decode(app,uri,input){cancelled}
    val source=digest(input)
    val key="${source.take(32)}-six-stream-v1"
    val destination=File(root,key)
@@ -69,8 +102,10 @@ class Session(app: Application): AndroidViewModel(app) {
     for(i in 0 until files.length()){val f=files.getJSONObject(i);check(digest(File(destination,f.getString("name")))==f.getString("sha256")){"缓存损坏，请清除缓存"}}
    } else {
     val dir=File(root,"$key.part");partial=dir;dir.deleteRecursively();dir.mkdirs()
-    ui{status="CPU本地六轨推理中，可能耗时数分钟。取消在模型层间生效。"}
-    Native.separate(model.absolutePath,input.absolutePath,dir.absolutePath)
+    ui{inferring=true;status="CPU本地六轨推理中，可能耗时数分钟。取消在模型层间生效。"}
+    check(!cancelled)
+    try { Native.separate(model.absolutePath,input.absolutePath,dir.absolutePath) }
+    finally { ui{inferring=false} }
     check(!cancelled){"已取消"}
     val files=JSONArray()
     (names.mapIndexed{i,n->"target_${i}_$n.wav"}+"original.wav").forEach { name -> files.put(JSONObject().put("name",name).put("sha256",digest(File(dir,name)))) }
@@ -82,9 +117,9 @@ class Session(app: Application): AndroidViewModel(app) {
    }
    val n=Native.open(destination.absolutePath)
    ui{total=n;ready=true;status="六轨已就绪（缓存于应用私有目录）。音质与真机性能仍需试听验收。"}
-  }finally{input.delete();partial?.deleteRecursively()}
+  }finally{ui{inferring=false};input.delete();partial?.deleteRecursively()}
  }
  fun cancel(){cancelled=true;Native.cancel();status="正在取消，等待当前模型运算返回…"}
  fun clearCache()=task {Native.close();root.listFiles()?.filter{it.isDirectory}?.forEach{it.deleteRecursively()};ui{ready=false;status="已清除音频缓存；保留模型"}}
- override fun onCleared(){cancelled=true;Native.cancel();executor.execute{Native.close()};executor.shutdown()}
+
 }
