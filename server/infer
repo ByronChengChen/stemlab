@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+cdpath=$(dirname "$(realpath "$0")")
+test "$#" = 1 || { echo 'Usage: infer /path/to/audio or --benchmark'; exit 2; }
+input=$1
+if [[ $input != --benchmark ]]; then input=$(realpath -e -- "$input"); test -f "$input"; fi
+cd "$cdpath"
+exec sudo -n systemd-run --quiet --wait --pipe --collect --unit=stem-six-job --uid="$(id -u)" --working-directory="$PWD" -p CPUQuota=155% -p CPUQuotaPeriodSec=20ms -p MemoryMax=1800M -p MemorySwapMax=0 -p TasksMax=48 -p LimitCORE=0 -p LimitFSIZE=134217728 -p RuntimeMaxSec=2400 -p TimeoutStopSec=3 -p KillMode=control-group -p Nice=19 -p IOSchedulingClass=idle -p NoNewPrivileges=yes -p UMask=0077 /usr/bin/python3 -u worker.py "$input"
