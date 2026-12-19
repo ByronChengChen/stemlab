@@ -15,8 +15,12 @@ jobs:
       - name: Compile and exercise actual native core
         run: |
           mkdir -p test-results
-          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I native native/tests/mixer_test.cpp -o test-results/mixer-test
-          test-results/mixer-test | tee test-results/result.txt
+          set -o pipefail
+          for test in native/tests/*_test.cpp; do
+            name=$(basename "$test" .cpp)
+            g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I native "$test" -o "test-results/$name"
+            "test-results/$name" | tee "test-results/$name.txt"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
