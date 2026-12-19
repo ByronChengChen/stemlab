@@ -10,7 +10,7 @@ import java.nio.ByteOrder
 
 /** Decoder is streaming; unsupported surround/PCM formats fail explicitly. */
 object Decoder {
- fun decode(context: Context, uri: Uri, output: File, cancelled: () -> Boolean) {
+ fun decode(context: Context, uri: Uri, output: File, maxSeconds:Int=0, cancelled: () -> Boolean) {
   val extractor=MediaExtractor()
   var codec: MediaCodec?=null
   try {
@@ -64,6 +64,7 @@ object Decoder {
          val l=sample();val r=if(channels==2)sample() else l
          resampler!!.add(l,r)
         }
+        check(maxSeconds==0 || frames<=maxSeconds*44100L){"云端仅支持不超过 5 分钟的音频"}
         flush()
         check(frames*8<0xfffffff0L) { "音频过长" }
        }

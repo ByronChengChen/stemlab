@@ -35,18 +35,33 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
   Text("StemLab Six",style=MaterialTheme.typography.headlineLarge)
   Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_COMMIT}")
-  Text("独立六轨实验版 · CPU推理 · 无上传/联网权限")
+  LaunchedEffect(Unit){if(s.resumable&&!s.busy)s.resumeCloud()}
+  Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+   FilterChip(selected=!s.cloud,onClick={s.cloud=false},enabled=!s.busy,label={Text("本地分轨")})
+   FilterChip(selected=s.cloud,onClick={s.cloud=true},enabled=!s.busy,label={Text("云端分轨")})
+  }
+  if(s.cloud){
+   Text("通过 Tailscale 上传解码后的原曲到你的服务器，无需本地模型。最长 5 分钟，结果保留 24 小时。建议使用 Wi-Fi。")
+   OutlinedTextField(value=s.endpoint,onValueChange={s.endpoint=it},enabled=!s.busy&&!s.resumable,singleLine=true,label={Text("私网 HTTPS 地址（可粘贴健康检查链接）")},modifier=Modifier.fillMaxWidth())
+   if(s.resumable&&!s.busy){
+    Button(onClick=s::resumeCloud){Text("继续同步上次任务")}
+    TextButton(onClick=s::forget){Text("移除本机任务记录（服务器仍会运行）")}
+   }
+  }else{
+  Text("本地离线推理 · 不上传音频")
   Text("模型：htdemucs_6s，FP16存储 / FP32运算。请先从电脑下载指定模型，再通过文件选择器导入。")
   Text("模型文件：ggml-model-htdemucs-6s-f16.bin")
   Button(onClick={modelPicker.launch(arrayOf("*/*"))},enabled=!s.busy){Text(if(s.modelReady)"重新导入模型" else "导入六轨模型")}
+  }
   Button(onClick={
    if(Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
     permission.launch(Manifest.permission.POST_NOTIFICATIONS)
    else audioPicker.launch(arrayOf("audio/*"))
-  },enabled=!s.busy&&s.modelReady){Text("选择本地音频并分轨")}
+  },enabled=!s.busy && (if(s.cloud)!s.resumable else s.modelReady)){Text(if(s.cloud)"选择音频并上传分轨" else "选择本地音频并分轨")}
   Text(s.status)
-  if(s.busy){if(s.inferring) LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth()) else LinearProgressIndicator(modifier=Modifier.fillMaxWidth());Button(onClick=s::cancel){Text("取消任务")}}
+  if(s.busy){if(s.inferring) LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth()) else LinearProgressIndicator(modifier=Modifier.fillMaxWidth());Button(onClick=s::cancel){Text(if(s.cloudRunning)"停止手机同步" else "取消任务")}}
   if(s.ready&&!s.busy){
+   LaunchedEffect(Unit){ab=false}
    Row{Button(onClick={Native.play(true)}){Text("播放")};Spacer(Modifier.width(8.dp));Button(onClick={Native.play(false)}){Text("暂停")}}
    Text("${pos/44100} / ${s.total/44100} 秒")
    Slider(value=pos.toFloat().coerceIn(0f,s.total.toFloat()),onValueChange={pos=it.toLong();Native.seek(pos)},valueRange=0f..s.total.toFloat().coerceAtLeast(1f))
@@ -60,7 +75,7 @@ class MainActivity:ComponentActivity(){
     Slider(gain,{gain=it;Native.control(i,gain,mute,solo)},valueRange=0f..2f)
    }
   }
-  OutlinedButton(onClick=s::clearCache,enabled=!s.busy){Text("清除音频缓存")}
-  Text("分轨时可切到后台或锁屏，允许通知可查看进度。强制停止后无法续跑。离开页面会暂停播放。重采样为流式线性插值，非母带级转换。")
+  OutlinedButton(onClick=s::clearCache,enabled=!s.busy&&!s.resumable){Text("清除音频缓存")}
+  Text("分轨时可切到后台或锁屏，允许通知可查看进度。本地任务强停后无法恢复；云端收到任务编号后，重开应用可继续同步。离开页面会暂停播放。重采样为流式线性插值，非母带级转换。")
  }
 }

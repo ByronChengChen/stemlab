@@ -18,7 +18,7 @@ class SplitService : Service() {
         try {
             val uri = requireNotNull(intent?.data)
             manager.createNotificationChannel(NotificationChannel(
-                "split", "本地六轨分轨", NotificationManager.IMPORTANCE_LOW))
+                "split", "六轨分轨", NotificationManager.IMPORTANCE_LOW))
             startForeground(42, notification())
             wake = getSystemService(PowerManager::class.java)!!
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StemLab:Split")
@@ -51,7 +51,7 @@ class SplitService : Service() {
             (Native.progress() * 100).toInt().coerceIn(0, 100) else null
         return Notification.Builder(this, "split")
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("StemLab Six · 本地分轨")
+            .setContentTitle(if(session.cloudRunning) "StemLab Six · 云端分轨" else "StemLab Six · 本地分轨")
             .setContentText(percent?.let { "六轨推理 $it% · 点按返回" } ?: session.status)
             .setProgress(100, percent ?: 0, percent == null)
             .setOnlyAlertOnce(true).setOngoing(true)

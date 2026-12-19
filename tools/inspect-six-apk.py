@@ -38,6 +38,6 @@ while offset<len(data):
                 result[strings[n]]=strings[raw] if raw!=0xffffffff else strings[value] if typ==3 else value
     offset+=size
 assert result.get('package')=='com.byron.stemlab.six',result
-assert result.get('versionCode')==4,result
-assert result.get('versionName')=='0.4.0-six-preview',result
+assert result.get('versionCode')==5,result
+assert result.get('versionName')=='0.5.0-six-preview',result
 print(json.dumps(result,indent=2))

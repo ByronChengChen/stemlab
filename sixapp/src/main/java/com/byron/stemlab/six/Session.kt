@@ -21,7 +21,7 @@ class Session(private val app: Application) {
   const val MODEL_SHA="09704f4ceae204e56e77d5eefd6ac71d7275be81fd507e6913371d59abcee856"
   val names=listOf("drums","bass","other","vocals","guitar","piano")
  }
- var status by mutableStateOf("导入六轨模型，然后选择本地音乐。音乐不会上传。")
+ var status by mutableStateOf("请选择本地或云端分轨。")
  var busy by mutableStateOf(false)
  var ready by mutableStateOf(false)
  var modelReady by mutableStateOf(false)
@@ -46,7 +46,7 @@ class Session(private val app: Application) {
  private fun execute(done:()->Unit,block:()->Unit) {
   executor.execute {
    try { block() }
-   catch(t:Exception){ui{status=if(cancelled) "已取消" else "失败：${t.message}"}}
+   catch(t:Exception){ui{status=if(cancelled && cloudRunning && resumable) "已暂停同步，服务器继续处理" else if(cancelled) "已取消" else "失败：${t.message}"}}
    finally {ui{done();busy=false}}
   }
  }
@@ -66,8 +66,28 @@ class Session(private val app: Application) {
  private var pending=false
  var inferring by mutableStateOf(false)
   private set
+ private val prefs=app.getSharedPreferences("cloud",0)
+ var endpoint by mutableStateOf(prefs.getString("host","").orEmpty())
+ var resumable by mutableStateOf(prefs.contains("job"))
+ var cloud by mutableStateOf(resumable)
+ var cloudRunning by mutableStateOf(false)
+ private var restoring=false
+ private val remoteDir=File(root,"cloud")
+ private val resumeUri=Uri.parse("stemlab://resume")
+ fun resumeCloud(){if(resumable&&!busy){cloud=true;separate(resumeUri)}}
+ fun forget()=task {
+  check(prefs.edit().remove("job").commit())
+  remoteDir.deleteRecursively();ui{resumable=false;status="已移除本机记录，不会取消服务器任务"}
+ }
  fun separate(uri:Uri) {
   if(busy)return
+  restoring=uri==resumeUri
+  if(cloud){
+   if(resumable&&!restoring){status="请先继续或移除上次任务";return}
+   endpoint=try {Cloud.base(endpoint)} catch(e:Exception){status="请输入完整的 https://…ts.net:端口 地址";return}
+   prefs.edit().putString("host",endpoint).apply()
+  }
+  cloudRunning=cloud
   busy=true;pending=true;cancelled=false
   status="正在启动后台分轨…"
   try {
@@ -78,12 +98,39 @@ class Session(private val app: Application) {
  }
  fun startFailed(e:Exception){
   if(!pending)return
-  pending=false;busy=false;status="无法启动后台分轨：${e.message}"
+  pending=false;busy=false;cloudRunning=false;status="无法启动后台分轨：${e.message}"
  }
  fun begin(uri:Uri,done:()->Unit) {
   check(pending)
   pending=false
-  execute(done){check(!cancelled);split(uri)}
+  execute({cloudRunning=false;done()}){
+   check(!cancelled)
+   if(cloudRunning)syncCloud(uri) else split(uri)
+  }
+ }
+ private fun syncCloud(uri:Uri){
+  Native.close();ui{ready=false;status="正在准备云端任务…"}
+  val client=Cloud(endpoint,{cancelled}){text->ui{status=text}}
+  try {
+   val path=if(restoring)requireNotNull(prefs.getString("job",null)) else {
+    remoteDir.deleteRecursively();check(remoteDir.mkdirs())
+    val original=File(remoteDir,"original.wav")
+    ui{status="正在解码原曲，准备上传…"}
+    Decoder.decode(app,uri,original,300){cancelled}
+    check(remoteDir.usableSpace>original.length()*6){"空间不足，请为六轨下载预留空间"}
+    val id=client.submit(original)
+    check(prefs.edit().putString("job",id).commit()){"无法保存云端任务"}
+    ui{resumable=true};id
+   }
+   client.fetch(path,remoteDir);check(!cancelled)
+   val n=Native.open(remoteDir.absolutePath)
+   prefs.edit().remove("job").commit()
+   ui{resumable=false;total=n;ready=true;status="六轨已下载，可离线混音"}
+  }catch(e:java.io.IOException){
+   error(if(prefs.contains("job"))"同步中断，请检查 Tailscale 和存储空间后继续" else "连接或上传中断，请检查 Tailscale 和文件；未收到任务编号")
+  }finally{
+   if(!prefs.contains("job") && !File(remoteDir,"target_5_piano.wav").exists())remoteDir.deleteRecursively()
+  }
  }
  private fun split(uri:Uri) {
   Native.close();ui{ready=false;status="校验模型…"}
@@ -119,7 +166,7 @@ class Session(private val app: Application) {
    ui{total=n;ready=true;status="六轨已就绪（缓存于应用私有目录）。音质与真机性能仍需试听验收。"}
   }finally{ui{inferring=false};input.delete();partial?.deleteRecursively()}
  }
- fun cancel(){cancelled=true;Native.cancel();status="正在取消，等待当前模型运算返回…"}
- fun clearCache()=task {Native.close();root.listFiles()?.filter{it.isDirectory}?.forEach{it.deleteRecursively()};ui{ready=false;status="已清除音频缓存；保留模型"}}
+ fun cancel(){cancelled=true;if(cloudRunning){status="正在停止同步…";return};Native.cancel();status="正在取消，等待当前模型运算返回…"}
+ fun clearCache()=task {check(!resumable);Native.close();root.listFiles()?.filter{it.isDirectory}?.forEach{it.deleteRecursively()};ui{ready=false;status="已清除音频缓存；保留模型"}}
 
 }
