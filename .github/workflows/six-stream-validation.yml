@@ -25,12 +25,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y libopenblas-openmp-dev ffmpeg python3-soundfile
           printf '\nadd_executable(stemlab_stream "${CMAKE_CURRENT_SOURCE_DIR}/../../validation/stream_cli.cpp")\ntarget_include_directories(stemlab_stream PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../native")\ntarget_link_libraries(stemlab_stream demucs.cpp.lib)\n' >> vendor/demucs/CMakeLists.txt
+          printf '\nadd_executable(stemlab_edges "${CMAKE_CURRENT_SOURCE_DIR}/../../validation/edge_test.cpp")\ntarget_include_directories(stemlab_edges PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../native")\ntarget_link_libraries(stemlab_edges demucs.cpp.lib)\ntarget_compile_options(stemlab_edges PRIVATE -UNDEBUG)\n' >> vendor/demucs/CMakeLists.txt
       - name: Compile real streaming implementation
         run: |
           # Reference path: disable upstream random shift, retaining full-buffer split/OLA.
           python3 -c "from pathlib import Path; p=Path('vendor/demucs/src/model_apply.cpp'); s=p.read_text(); old='waveform_outputs = shift_inference(model, full_audio, cb);'; assert old in s; p.write_text(s.replace(old,'waveform_outputs = split_inference(model, full_audio, cb);'))"
           cmake -S vendor/demucs -B vendor/demucs/build
-          cmake --build vendor/demucs/build --target stemlab_stream demucs.cpp.main -j2
+          cmake --build vendor/demucs/build --target stemlab_stream demucs.cpp.main stemlab_edges -j2
+          mkdir -p evidence
+          vendor/demucs/build/stemlab_edges | tee evidence/edges.txt
       - name: Exercise overlap and final-tail on real upstream audio
         run: |
           mkdir -p evidence/stems
