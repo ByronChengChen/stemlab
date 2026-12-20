@@ -64,7 +64,7 @@ object Decoder {
          val l=sample();val r=if(channels==2)sample() else l
          resampler!!.add(l,r)
         }
-        check(maxSeconds==0 || frames<=maxSeconds*44100L){"云端仅支持不超过 5 分钟的音频"}
+        check(maxSeconds==0 || frames<=maxSeconds*44100L){"音频超过 ${maxSeconds/60} 分钟限制"}
         flush()
         check(frames*8<0xfffffff0L) { "音频过长" }
        }

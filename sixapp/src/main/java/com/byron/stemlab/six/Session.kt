@@ -19,9 +19,10 @@ class SixApp : Application() {
 class Session(private val app: Application) {
  companion object {
   const val MODEL_SHA="09704f4ceae204e56e77d5eefd6ac71d7275be81fd507e6913371d59abcee856"
-  val names=listOf("drums","bass","other","vocals","guitar","piano")
+  val names=StemZip.names
  }
- var status by mutableStateOf("请选择本地或云端分轨。")
+ var status by mutableStateOf("请选择六轨 ZIP，或进行本地 / 云端分轨。")
+ var hasOriginal by mutableStateOf(true)
  var busy by mutableStateOf(false)
  var ready by mutableStateOf(false)
  var modelReady by mutableStateOf(false)
@@ -49,6 +50,22 @@ class Session(private val app: Application) {
    catch(t:Exception){ui{status=if(cancelled && cloudRunning && resumable) "已暂停同步，服务器继续处理" else if(cancelled) "已取消" else "失败：${t.message}"}}
    finally {ui{done();busy=false}}
   }
+ }
+ fun importZip(uri:Uri)=task {
+  ui{status="正在读取六轨 ZIP…";ready=false}
+  Native.close()
+  val dir=File(root,"zip")
+  dir.deleteRecursively();check(dir.mkdir()){"无法创建音轨缓存"}
+  try {
+   val original=checkNotNull(app.contentResolver.openInputStream(uri)){"无法打开 ZIP"}.use { input ->
+    StemZip.extract(input,dir,{cancelled},{name->ui{status="正在导入：$name"}}){raw,target->
+     Decoder.decode(app,Uri.fromFile(raw),target,720){cancelled}
+    }
+   }
+   check(!cancelled)
+   val n=Native.open(dir.absolutePath,original)
+   ui{hasOriginal=original;total=n;ready=true;status="ZIP 六轨已就绪，点击播放即可混音。"}
+  } catch(e:Exception){dir.deleteRecursively();throw e}
  }
  fun importModel(uri:Uri)=task {
   ui{status="正在导入并校验六轨模型…";modelReady=false}
@@ -123,9 +140,9 @@ class Session(private val app: Application) {
     ui{resumable=true};id
    }
    client.fetch(path,remoteDir);check(!cancelled)
-   val n=Native.open(remoteDir.absolutePath)
+   val n=Native.open(remoteDir.absolutePath,true)
    prefs.edit().remove("job").commit()
-   ui{resumable=false;total=n;ready=true;status="六轨已下载，可离线混音"}
+   ui{resumable=false;hasOriginal=true;total=n;ready=true;status="六轨已下载，可离线混音"}
   }catch(e:java.io.IOException){
    error(if(prefs.contains("job"))"同步中断，请检查 Tailscale 和存储空间后继续" else "连接或上传中断，请检查 Tailscale 和文件；未收到任务编号")
   }finally{
@@ -162,8 +179,8 @@ class Session(private val app: Application) {
     File(dir,"manifest.json").writeText(m.toString(2))
     check(dir.renameTo(destination)){"缓存提交失败"};partial=null
    }
-   val n=Native.open(destination.absolutePath)
-   ui{total=n;ready=true;status="六轨已就绪（缓存于应用私有目录）。音质与真机性能仍需试听验收。"}
+   val n=Native.open(destination.absolutePath,true)
+   ui{hasOriginal=true;total=n;ready=true;status="六轨已就绪（缓存于应用私有目录）。音质与真机性能仍需试听验收。"}
   }finally{ui{inferring=false};input.delete();partial?.deleteRecursively()}
  }
  fun cancel(){cancelled=true;if(cloudRunning){status="正在停止同步…";return};Native.cancel();status="正在取消，等待当前模型运算返回…"}

@@ -26,19 +26,20 @@ JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_separate(JNIEnv*e,jobje
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_cancel(JNIEnv*,jobject){cancelled=true;}
 JNIEXPORT jfloat JNICALL Java_com_byron_stemlab_six_Native_progress(JNIEnv*,jobject){return progressValue;}
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_close(JNIEnv*,jobject){closePlayer();}
-JNIEXPORT jlong JNICALL Java_com_byron_stemlab_six_Native_open(JNIEnv*e,jobject,jstring directory){
+JNIEXPORT jlong JNICALL Java_com_byron_stemlab_six_Native_open(JNIEnv*e,jobject,jstring directory,jboolean hasOriginal){
  try{
   closePlayer();auto dir=str(e,directory);
   for(int s=0;s<6;s++)readers[s]=std::make_unique<stemlab::WavReader>(dir+"/target_"+std::to_string(s)+"_"+stemlab::names[s]+".wav");
-  readers[6]=std::make_unique<stemlab::WavReader>(dir+"/original.wav");frames=readers[6]->frames();
-  for(auto&r:readers)if(r->frames()!=frames)throw std::runtime_error("Unequal stem lengths");
+  if(hasOriginal)readers[6]=std::make_unique<stemlab::WavReader>(dir+"/original.wav");
+  frames=readers[0]->frames();
+  for(auto&r:readers)if(r && r->frames()!=frames)throw std::runtime_error("Unequal stem lengths");
   oboe::AudioStreamBuilder b;b.setDirection(oboe::Direction::Output)->setFormat(oboe::AudioFormat::Float)->setChannelCount(2)->setSampleRate(44100)->setPerformanceMode(oboe::PerformanceMode::None)->setSharingMode(oboe::SharingMode::Shared);
   auto result=b.openStream(stream);if(result!=oboe::Result::OK)throw std::runtime_error(oboe::convertToText(result));
   if(stream->getSampleRate()!=44100)throw std::runtime_error("Audio device rejected 44100 Hz");
   {std::lock_guard<std::mutex>g(lock);mixer=stemlab::Mixer();}
   stopping=false;
   worker=std::thread([]{
-   float data[7][1024],out[1024],one[12];bool started=false;
+   float data[7][1024]{},out[1024],one[12];bool started=false;
    while(!stopping){
     if(!playing){if(started){stream->requestPause();started=false;}std::this_thread::sleep_for(std::chrono::milliseconds(10));continue;}
     if(!started){if(stream->requestStart()!=oboe::Result::OK){playing=false;continue;}started=true;}
@@ -47,7 +48,7 @@ JNIEXPORT jlong JNICALL Java_com_byron_stemlab_six_Native_open(JNIEnv*e,jobject,
      std::lock_guard<std::mutex>g(lock);auto pos=mixer.position;
      if(uint64_t(pos)>=frames){playing=false;continue;}
      n=std::min<uint64_t>(512,frames-pos);
-     for(int s=0;s<7;s++)readers[s]->read(pos,data[s],n);
+     for(int s=0;s<7;s++)if(readers[s])readers[s]->read(pos,data[s],n);
      for(size_t i=0;i<n;i++){for(int s=0;s<6;s++)for(int c=0;c<2;c++)one[s*2+c]=data[s][i*2+c];mixer.frame(one,&data[6][i*2],&out[i*2]);}
     }catch(...){playing=false;continue;}
     size_t sent=0;while(sent<n&&!stopping){auto r=stream->write(out+sent*2,n-sent,100000000);if(!r||r.value()==0){playing=false;break;}sent+=r.value();}

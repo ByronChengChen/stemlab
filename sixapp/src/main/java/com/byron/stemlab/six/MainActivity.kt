@@ -22,6 +22,7 @@ class MainActivity:ComponentActivity(){
  override fun onStop(){super.onStop();Native.play(false)}
 }
 @Composable fun Screen(s:Session) {
+ val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(s::importZip)}
  val modelPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(s::importModel)}
  val audioPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(s::separate)}
  val context=androidx.compose.ui.platform.LocalContext.current
@@ -35,6 +36,8 @@ class MainActivity:ComponentActivity(){
  Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
   Text("StemLab Six",style=MaterialTheme.typography.headlineLarge)
   Text("${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_COMMIT}")
+  Button(onClick={zipPicker.launch(arrayOf("*/*"))},enabled=!s.busy){Text("打开六轨 ZIP")}
+  Text("选择 QQ 下载的分轨包，无需手动解压、导入模型或上传。")
   LaunchedEffect(Unit){if(s.resumable&&!s.busy)s.resumeCloud()}
   Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
    FilterChip(selected=!s.cloud,onClick={s.cloud=false},enabled=!s.busy,label={Text("本地分轨")})
@@ -65,7 +68,7 @@ class MainActivity:ComponentActivity(){
    Row{Button(onClick={Native.play(true)}){Text("播放")};Spacer(Modifier.width(8.dp));Button(onClick={Native.play(false)}){Text("暂停")}}
    Text("${pos/44100} / ${s.total/44100} 秒")
    Slider(value=pos.toFloat().coerceIn(0f,s.total.toFloat()),onValueChange={pos=it.toLong();Native.seek(pos)},valueRange=0f..s.total.toFloat().coerceAtLeast(1f))
-   Row{Switch(checked=ab,onCheckedChange={ab=it;Native.original(it)});Text("原曲 A / 六轨混音 B")}
+   if(s.hasOriginal)Row{Switch(checked=ab,onCheckedChange={ab=it;Native.original(it)});Text("原曲 A / 六轨混音 B")}
    Session.names.forEachIndexed { i,name ->
     var gain by remember(s.total){mutableStateOf(1f)}
     var mute by remember(s.total){mutableStateOf(false)}
