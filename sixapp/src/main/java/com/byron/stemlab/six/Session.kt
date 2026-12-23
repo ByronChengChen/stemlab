@@ -32,6 +32,7 @@ class Session(private val app: Application) {
  private val handler=Handler(Looper.getMainLooper())
  private val root=File(app.filesDir,"six").apply{mkdirs()}
  private val model=File(root,"htdemucs-6s.bin")
+ @Volatile var wakeLock:android.os.PowerManager.WakeLock?=null
  private val trace=SplitTrace(File(app.filesDir,"bench-v7"), {
   val mem=runCatching { File("/proc/self/status").useLines { seq ->
    seq.filter{it.startsWith("VmRSS:") || it.startsWith("VmHWM:")}.map{
@@ -39,7 +40,12 @@ class Session(private val app: Application) {
    }.joinToString(" ")
   } }.getOrDefault("rss=unavailable")
   val thermal=if(android.os.Build.VERSION.SDK_INT>=29) app.getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus else null
-  "cpu_ms=${android.os.Process.getElapsedCpuTime()} progress_permille=${(Native.progress()*1000).toInt()} thermal=${thermal?:-1} $mem"
+  val pm=app.getSystemService(android.os.PowerManager::class.java)
+  val locked=app.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked
+  val proc=android.app.ActivityManager.RunningAppProcessInfo()
+  android.app.ActivityManager.getMyMemoryState(proc)
+  val power="screen=${pm?.isInteractive} locked=$locked idle=${pm?.isDeviceIdleMode} saver=${pm?.isPowerSaveMode} wake=${wakeLock?.isHeld} importance=${proc.importance} boot_ms=${android.os.SystemClock.elapsedRealtime()} uptime_ms=${android.os.SystemClock.uptimeMillis()}"
+  "$power ${Native.metrics()} cpu_ms=${android.os.Process.getElapsedCpuTime()} progress_permille=${(Native.progress()*1000).toInt()} thermal=${thermal?:-1} $mem"
  },if(BuildConfig.TRACE_KEY.isBlank()) null else TracePut(BuildConfig.TRACE_KEY))
  var jobId by mutableStateOf("")
  fun exportTrace(uri:Uri){executor.execute { runCatching {
@@ -118,7 +124,7 @@ class Session(private val app: Application) {
    prefs.edit().putString("host",endpoint).apply()
   }
   cloudRunning=cloud
-  if(!cloudRunning){ Native.resetSplit();jobId=trace.begin(BuildConfig.GIT_COMMIT).take(8) }
+  if(!cloudRunning){ Native.resetSplit();jobId=trace.begin("v8-${BuildConfig.GIT_COMMIT}").take(8) }
   busy=true;pending=true;cancelled=false
   status="正在启动后台分轨…"
   try {

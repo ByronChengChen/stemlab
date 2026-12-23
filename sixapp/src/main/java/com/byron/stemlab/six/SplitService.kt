@@ -23,6 +23,7 @@ class SplitService : Service() {
             wake = getSystemService(PowerManager::class.java)!!
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StemLab:Split")
             wake?.acquire(6 * 60 * 60 * 1000L)
+            session.wakeLock=wake
             running = true
             session.begin(uri) { finishJob() }
             handler.postDelayed(refresh, 1000L)
@@ -63,6 +64,7 @@ class SplitService : Service() {
         running = false
         handler.removeCallbacks(refresh)
         wake?.let { if (it.isHeld) it.release() }
+        session.wakeLock=null
         wake = null
     }
 

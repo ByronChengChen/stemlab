@@ -6,6 +6,7 @@
 #include "separation.hpp"
 #include "mixer.hpp"
 #include <omp.h>
+#include "bench8.hpp"
 namespace {
 std::atomic<bool> cancelled{false},playing{false},stopping{false};
 std::atomic<float> progressValue{0};
@@ -23,7 +24,8 @@ extern "C" {
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_separate(JNIEnv*e,jobject,jstring model,jstring input,jstring output){
  try{omp_set_dynamic(0);omp_set_max_active_levels(1);omp_set_num_threads(2);stemlab::separate(str(e,model),str(e,input),str(e,output),[](float p){progressValue=p;},[]{return cancelled.load();});}catch(const std::exception&x){error(e,x);}
 }
-JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_resetSplit(JNIEnv*,jobject){cancelled=false;progressValue=0;}
+JNIEXPORT jstring JNICALL Java_com_byron_stemlab_six_Native_metrics(JNIEnv* e,jobject){return e->NewStringUTF(bench8::summary().c_str());}
+JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_resetSplit(JNIEnv*,jobject){bench8::clear();cancelled=false;progressValue=0;}
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_cancel(JNIEnv*,jobject){cancelled=true;}
 JNIEXPORT jfloat JNICALL Java_com_byron_stemlab_six_Native_progress(JNIEnv*,jobject){return progressValue;}
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_close(JNIEnv*,jobject){closePlayer();}

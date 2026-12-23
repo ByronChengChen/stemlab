@@ -33,6 +33,8 @@ jobs:
           g++ -O1 -fopenmp -Ivendor/demucs/vendor/eigen "$RUNNER_TEMP/probe.cpp" -o "$RUNNER_TEMP/probe"
           OMP_NUM_THREADS=1 "$RUNNER_TEMP/probe"
           OMP_NUM_THREADS=2 "$RUNNER_TEMP/probe"
+          g++ -O3 -DNDEBUG -std=c++17 -fopenmp -Inative -Ivendor/demucs/src -Ivendor/demucs/vendor/eigen validation/im2col_check.cpp -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
       - name: Build standalone six-source APK
         env:
           STEMLAB_DIAGNOSTIC_KEY: ${{ secrets.STEMLAB_DIAGNOSTIC_KEY }}
@@ -44,16 +46,16 @@ jobs:
       - name: Verify built APK identity ABI and signature
         run: |
           mkdir -p delivery
-          cp sixapp/build/outputs/apk/debug/*.apk delivery/StemLab-Six-v7.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging delivery/StemLab-Six-v7.apk > delivery/manifest.txt
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs delivery/StemLab-Six-v7.apk > delivery/signature.txt
-          unzip -l delivery/StemLab-Six-v7.apk > delivery/contents.txt
-          sha256sum delivery/StemLab-Six-v7.apk > delivery/apk.sha256
-          openssl cms -encrypt -binary -aes256 -outform DER -in delivery/StemLab-Six-v7.apk -out delivery/app.cms validation/v7-public.pem
-          rm delivery/StemLab-Six-v7.apk
+          cp sixapp/build/outputs/apk/debug/*.apk delivery/StemLab-Six-v8.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging delivery/StemLab-Six-v8.apk > delivery/manifest.txt
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs delivery/StemLab-Six-v8.apk > delivery/signature.txt
+          unzip -l delivery/StemLab-Six-v8.apk > delivery/contents.txt
+          sha256sum delivery/StemLab-Six-v8.apk > delivery/apk.sha256
+          openssl cms -encrypt -binary -aes256 -outform DER -in delivery/StemLab-Six-v8.apk -out delivery/app.cms validation/v7-public.pem
+          rm delivery/StemLab-Six-v8.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: stemlab-six-v7-apk
+          name: stemlab-six-v8-apk
           path: delivery/
           if-no-files-found: error
           retention-days: 30
