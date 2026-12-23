@@ -31,4 +31,10 @@ text=text[:start]+"""    #pragma omp parallel num_threads(2) if(output.size() >=
 """+text[start:end]+'    }\n'+text[end:]
 assert text.count('constexpr int block = 2048;')==2
 conv.write_text(text.replace('constexpr int block = 2048;', 'bench8::Worker sample; constexpr int block = 2048;'))
-cross.write_text(instrument(cross,[(r'void demucscpp::apply_crosstransformer\([^{}]+\{',2,1)]))
+patched=instrument(cross,[(r'void demucscpp::apply_crosstransformer\([^{}]+\{',2,1)])
+# Upstream alternates frequency and time; hash guard above pins the order.
+slots = iter(range(10))
+patched,n = re.subn(r'(?m)^    ((?:my|cross)_transformer_encoder_layer\(model, [^;]+;)$',
+    lambda m: '    { bench8::Layer layer('+str(next(slots))+'); '+m[1]+' }',patched)
+assert n == 10,n
+cross.write_text(patched)

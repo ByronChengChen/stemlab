@@ -33,6 +33,16 @@ class Session(private val app: Application) {
  private val root=File(app.filesDir,"six").apply{mkdirs()}
  private val model=File(root,"htdemucs-6s.bin")
  @Volatile var wakeLock:android.os.PowerManager.WakeLock?=null
+ private val gap=SampleGap()
+ @Volatile private var workerTid=0
+ private fun scheduleMetrics():String {
+  val tid=workerTid
+  if(tid<=0)return "sched=inactive"
+  return runCatching {
+   val fields=File("/proc/self/task/$tid/schedstat").readText().trim().split(Regex("\\s+"))
+   "sched_run_ns=${fields[0].toLong()} sched_wait_ns=${fields[1].toLong()} slices=${fields[2].toLong()} nice=${android.os.Process.getThreadPriority(tid)}"
+  }.getOrDefault("sched=unavailable")
+ }
  private val trace=SplitTrace(File(app.filesDir,"bench-v7"), {
   val mem=runCatching { File("/proc/self/status").useLines { seq ->
    seq.filter{it.startsWith("VmRSS:") || it.startsWith("VmHWM:")}.map{
@@ -44,7 +54,12 @@ class Session(private val app: Application) {
   val locked=app.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked
   val proc=android.app.ActivityManager.RunningAppProcessInfo()
   android.app.ActivityManager.getMyMemoryState(proc)
-  val power="screen=${pm?.isInteractive} locked=$locked idle=${pm?.isDeviceIdleMode} saver=${pm?.isPowerSaveMode} wake=${wakeLock?.isHeld} importance=${proc.importance} boot_ms=${android.os.SystemClock.elapsedRealtime()} uptime_ms=${android.os.SystemClock.uptimeMillis()}"
+  val boot=android.os.SystemClock.elapsedRealtime()
+  val up=android.os.SystemClock.uptimeMillis()
+  val am=app.getSystemService(android.app.ActivityManager::class.java)
+  val restricted=if(android.os.Build.VERSION.SDK_INT>=28) am?.isBackgroundRestricted else null
+  val free=runCatching { android.app.ActivityManager.MemoryInfo().also{am?.getMemoryInfo(it)}.availMem }.getOrDefault(-1L)
+  val power="${gap.sample(boot,up)} ${scheduleMetrics()} bg_restricted=$restricted exempt=${pm?.isIgnoringBatteryOptimizations(app.packageName)} avail_bytes=$free screen=${pm?.isInteractive} locked=$locked idle=${pm?.isDeviceIdleMode} saver=${pm?.isPowerSaveMode} wake=${wakeLock?.isHeld} importance=${proc.importance} boot_ms=$boot uptime_ms=$up"
   "$power ${Native.metrics()} cpu_ms=${android.os.Process.getElapsedCpuTime()} progress_permille=${(Native.progress()*1000).toInt()} thermal=${thermal?:-1} $mem"
  },if(BuildConfig.TRACE_KEY.isBlank()) null else TracePut(BuildConfig.TRACE_KEY))
  var jobId by mutableStateOf("")
@@ -124,7 +139,7 @@ class Session(private val app: Application) {
    prefs.edit().putString("host",endpoint).apply()
   }
   cloudRunning=cloud
-  if(!cloudRunning){ Native.resetSplit();jobId=trace.begin("v8-${BuildConfig.GIT_COMMIT}").take(8) }
+  if(!cloudRunning){ gap.reset();Native.resetSplit();jobId=trace.begin("v9-${BuildConfig.GIT_COMMIT}").take(8) }
   busy=true;pending=true;cancelled=false
   status="正在启动后台分轨…"
   try {
@@ -195,9 +210,10 @@ class Session(private val app: Application) {
     val dir=File(root,"$key.part");partial=dir;dir.deleteRecursively();dir.mkdirs()
     ui{inferring=true;status="CPU本地六轨推理中，可能耗时数分钟。取消在模型层间生效。"}
     check(!cancelled)
+    workerTid=android.os.Process.myTid()
     trace.mark("inference")
     try { Native.separate(model.absolutePath,input.absolutePath,dir.absolutePath) }
-    finally { ui{inferring=false} }
+    finally { trace.mark("native_exit");workerTid=0;ui{inferring=false} }
     check(!cancelled){"已取消"}
     trace.mark("verify_outputs")
     val files=JSONArray()
