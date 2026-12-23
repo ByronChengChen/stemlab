@@ -21,8 +21,9 @@ void closePlayer(){stopping=true;playing=false;if(worker.joinable())worker.join(
 }
 extern "C" {
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_separate(JNIEnv*e,jobject,jstring model,jstring input,jstring output){
- try{cancelled=false;progressValue=0;omp_set_num_threads(2);stemlab::separate(str(e,model),str(e,input),str(e,output),[](float p){progressValue=p;},[]{return cancelled.load();});}catch(const std::exception&x){error(e,x);}
+ try{omp_set_dynamic(0);omp_set_max_active_levels(1);omp_set_num_threads(2);stemlab::separate(str(e,model),str(e,input),str(e,output),[](float p){progressValue=p;},[]{return cancelled.load();});}catch(const std::exception&x){error(e,x);}
 }
+JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_resetSplit(JNIEnv*,jobject){cancelled=false;progressValue=0;}
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_cancel(JNIEnv*,jobject){cancelled=true;}
 JNIEXPORT jfloat JNICALL Java_com_byron_stemlab_six_Native_progress(JNIEnv*,jobject){return progressValue;}
 JNIEXPORT void JNICALL Java_com_byron_stemlab_six_Native_close(JNIEnv*,jobject){closePlayer();}

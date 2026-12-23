@@ -32,7 +32,20 @@ class Session(private val app: Application) {
  private val handler=Handler(Looper.getMainLooper())
  private val root=File(app.filesDir,"six").apply{mkdirs()}
  private val model=File(root,"htdemucs-6s.bin")
- init { modelReady=model.exists() }
+ private val trace=SplitTrace(File(app.filesDir,"bench-v7"), {
+  val mem=runCatching { File("/proc/self/status").useLines { seq ->
+   seq.filter{it.startsWith("VmRSS:") || it.startsWith("VmHWM:")}.map{
+    it.substringBefore(":")+"_kb="+it.substringAfter(":").trim().substringBefore(' ')
+   }.joinToString(" ")
+  } }.getOrDefault("rss=unavailable")
+  val thermal=if(android.os.Build.VERSION.SDK_INT>=29) app.getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus else null
+  "cpu_ms=${android.os.Process.getElapsedCpuTime()} progress_permille=${(Native.progress()*1000).toInt()} thermal=${thermal?:-1} $mem"
+ },if(BuildConfig.TRACE_KEY.isBlank()) null else TracePut(BuildConfig.TRACE_KEY))
+ var jobId by mutableStateOf("")
+ fun exportTrace(uri:Uri){executor.execute { runCatching {
+  val data=trace.latest();check(data.isNotEmpty());checkNotNull(app.contentResolver.openOutputStream(uri)).use{it.write(data)}
+ }.onFailure{ui{status="暂无日志或导出失败"}} }}
+ init { trace.schedule(); modelReady=model.exists() }
  private fun ui(block:()->Unit){handler.post(block)}
  private fun digest(file:File):String {
   val md=MessageDigest.getInstance("SHA-256")
@@ -105,6 +118,7 @@ class Session(private val app: Application) {
    prefs.edit().putString("host",endpoint).apply()
   }
   cloudRunning=cloud
+  if(!cloudRunning){ Native.resetSplit();jobId=trace.begin(BuildConfig.GIT_COMMIT).take(8) }
   busy=true;pending=true;cancelled=false
   status="正在启动后台分轨…"
   try {
@@ -115,14 +129,17 @@ class Session(private val app: Application) {
  }
  fun startFailed(e:Exception){
   if(!pending)return
+  if(!cloudRunning)trace.finish(false,cancelled)
   pending=false;busy=false;cloudRunning=false;status="无法启动后台分轨：${e.message}"
  }
  fun begin(uri:Uri,done:()->Unit) {
   check(pending)
   pending=false
   execute({cloudRunning=false;done()}){
-   check(!cancelled)
-   if(cloudRunning)syncCloud(uri) else split(uri)
+   if(cloudRunning){check(!cancelled);syncCloud(uri)} else {
+    var ok=false
+    try {check(!cancelled);split(uri);ok=true} finally {trace.finish(ok,cancelled)}
+   }
   }
  }
  private fun syncCloud(uri:Uri){
@@ -150,17 +167,21 @@ class Session(private val app: Application) {
   }
  }
  private fun split(uri:Uri) {
+  trace.mark("model_check")
   Native.close();ui{ready=false;status="校验模型…"}
   check(model.exists()&&digest(model)==MODEL_SHA){"请先导入校验通过的六轨模型"}
   val input=File(root,"decode.part.wav")
   var partial:File?=null
   try {
    ui{status="解码并转换为44.1kHz双声道…"}
+   trace.mark("decode")
    Decoder.decode(app,uri,input){cancelled}
+   trace.mark("digest audio_ms=${(input.length()-44)*1000/352800}")
    val source=digest(input)
    val key="${source.take(32)}-six-stream-v1"
    val destination=File(root,key)
    if(File(destination,"manifest.json").exists()) {
+    trace.mark("cache_hit")
     val manifest=JSONObject(File(destination,"manifest.json").readText())
     val files=manifest.getJSONArray("files")
     for(i in 0 until files.length()){val f=files.getJSONObject(i);check(digest(File(destination,f.getString("name")))==f.getString("sha256")){"缓存损坏，请清除缓存"}}
@@ -168,9 +189,11 @@ class Session(private val app: Application) {
     val dir=File(root,"$key.part");partial=dir;dir.deleteRecursively();dir.mkdirs()
     ui{inferring=true;status="CPU本地六轨推理中，可能耗时数分钟。取消在模型层间生效。"}
     check(!cancelled)
+    trace.mark("inference")
     try { Native.separate(model.absolutePath,input.absolutePath,dir.absolutePath) }
     finally { ui{inferring=false} }
     check(!cancelled){"已取消"}
+    trace.mark("verify_outputs")
     val files=JSONArray()
     (names.mapIndexed{i,n->"target_${i}_$n.wav"}+"original.wav").forEach { name -> files.put(JSONObject().put("name",name).put("sha256",digest(File(dir,name)))) }
     val m=JSONObject().put("model","htdemucs_6s").put("modelSha256",MODEL_SHA).put("sourceSha256",source)
@@ -179,11 +202,12 @@ class Session(private val app: Application) {
     File(dir,"manifest.json").writeText(m.toString(2))
     check(dir.renameTo(destination)){"缓存提交失败"};partial=null
    }
+   trace.mark("open")
    val n=Native.open(destination.absolutePath,true)
    ui{hasOriginal=true;total=n;ready=true;status="六轨已就绪（缓存于应用私有目录）。音质与真机性能仍需试听验收。"}
   }finally{ui{inferring=false};input.delete();partial?.deleteRecursively()}
  }
- fun cancel(){cancelled=true;if(cloudRunning){status="正在停止同步…";return};Native.cancel();status="正在取消，等待当前模型运算返回…"}
+ fun cancel(){if(cloudRunning){cancelled=true;status="正在停止同步…";return};trace.cancel{cancelled=true;Native.cancel()};status="正在取消，等待当前模型运算返回…"}
  fun clearCache()=task {check(!resumable);Native.close();root.listFiles()?.filter{it.isDirectory}?.forEach{it.deleteRecursively()};ui{ready=false;status="已清除音频缓存；保留模型"}}
 
 }

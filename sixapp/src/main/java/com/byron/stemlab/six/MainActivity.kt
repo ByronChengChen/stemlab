@@ -22,6 +22,7 @@ class MainActivity:ComponentActivity(){
  override fun onStop(){super.onStop();Native.play(false)}
 }
 @Composable fun Screen(s:Session) {
+ val saveTrace=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")){it?.let(s::exportTrace)}
  val zipPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(s::importZip)}
  val modelPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(s::importModel)}
  val audioPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(s::separate)}
@@ -62,6 +63,8 @@ class MainActivity:ComponentActivity(){
    else audioPicker.launch(arrayOf("audio/*"))
   },enabled=!s.busy && (if(s.cloud)!s.resumable else s.modelReady)){Text(if(s.cloud)"选择音频并上传分轨" else "选择本地音频并分轨")}
   Text(s.status)
+  Text("最近本地分轨 ${s.jobId} · "+if(BuildConfig.TRACE_KEY.isBlank()) "日志仅本机保存" else "自动上报性能日志，不含歌曲和路径")
+  if(!s.busy) TextButton(onClick={saveTrace.launch("StemLab-performance.txt")}){Text("导出最近分轨日志")}
   if(s.busy){if(s.inferring) LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth()) else LinearProgressIndicator(modifier=Modifier.fillMaxWidth());Button(onClick=s::cancel){Text(if(s.cloudRunning)"停止手机同步" else "取消任务")}}
   if(s.ready&&!s.busy){
    LaunchedEffect(Unit){ab=false}
